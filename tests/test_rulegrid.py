@@ -191,6 +191,26 @@ def test_classifier_tier_threshold_keeps_turns_inside_or_outside_the_condition(r
     assert classifier.questions("response")["handling"]["type"] == "choice"
 
 
+def test_tier_thresholds_on_one_axis_follow_tier_priority_whatever_their_order() -> None:
+    p = rg.load(THREE_LAWS)
+    danger: Answer = {"type": "choice", "probabilities": {"HUMAN": 0.1, "ROBOT": 0.2, "NONE": 0.7}}
+
+    def read(first_law: float, third_law: float, order: tuple[str, ...]) -> object:
+        classifier = rg.Classifier(p, thresholds=dict.fromkeys(order, 0.5))
+        answers: dict[str, Answer] = {
+            "tier:first_law": {"type": "noul", "noul": first_law},
+            "tier:third_law": {"type": "noul", "noul": third_law},
+            "danger": danger,
+        }
+        return classifier.read(answers).values["danger"]
+
+    for order in [("first_law", "third_law"), ("third_law", "first_law")]:
+        assert read(0.95, 0.1, order) == "HUMAN"
+        assert read(0.1, 0.95, order) == "ROBOT"
+        assert read(0.95, 0.95, order) == "HUMAN"
+        assert read(0.1, 0.1, order) == "NONE"
+
+
 def test_multi_threshold_reads_every_value_from_it_besides_the_most_probable(robot: rg.Policy) -> None:
     classifier = rg.Classifier(robot, thresholds={}, multi={"handling": 0.8})
     questions = classifier.questions("response")

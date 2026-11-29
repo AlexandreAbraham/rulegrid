@@ -241,16 +241,24 @@ class Classifier:
 
         values: dict[str, Any] = {}
         if of == "turn":
-            for tier_id, threshold in self.thresholds.items():
-                axis, _inside, outside = self._gate(tier_id)
+            # In priority order: a tier that applies settles its key axes; one that doesn't only rules out the values
+            # it covers, so that a later tier gated on the same axis still gets its say.
+            ruled_out: dict[str, set[str]] = {}
+            for tier_id in (t for t in self.policy.tiers if t in self.thresholds):
+                axis, inside, _outside = self._gate(tier_id)
                 if axis.id in values:
                     continue
-                applies = self._asked(tier_id) and answers.get(f"tier:{tier_id}", {}).get("noul", 0.0) >= threshold
-                if not applies:
-                    values[axis.id] = best(axis.id, outside)
+                answer = answers.get(f"tier:{tier_id}", {}).get("noul", 0.0)
+                if not (self._asked(tier_id) and answer >= self.thresholds[tier_id]):
+                    ruled_out.setdefault(axis.id, set()).update(inside)
                     continue
                 for key, covered in self.policy.tiers[tier_id].condition.items():
-                    values.setdefault(key, best(key, covered))
+                    left = [v for v in covered if v not in ruled_out.get(key, ())]
+                    values.setdefault(key, best(key, left or covered))
+            for axis_id, out in ruled_out.items():
+                if axis_id not in values:
+                    left = [v for v in axes[axis_id].ids if v not in out]
+                    values[axis_id] = best(axis_id, left or axes[axis_id].ids)
         for axis in axes.values():
             if axis.id in values:
                 continue

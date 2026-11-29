@@ -50,13 +50,26 @@ class Lexicon(BaseModel):
     entries: tuple[Entry, ...]
 
 
-def _fold(text: str) -> str:
-    """Lowercase, strip accents and blank out anything but letters and digits, one character for one."""
-    folded = []
-    for char in text:
+def _folded(text: str) -> tuple[str, list[int]]:
+    """Lowercase, strip accents and blank out anything but letters and digits, with where each character came from.
+
+    Accents are stripped whether they are precomposed ("é") or combining marks after their letter ("e" + U+0301): a
+    combining mark is dropped, and the offsets map each folded character back to its own in `text`.
+    """
+    folded: list[str] = []
+    offsets: list[int] = []
+    for i, char in enumerate(text):
+        if unicodedata.combining(char):
+            continue
         base = unicodedata.normalize("NFKD", char)[:1].lower()[:1] or char
         folded.append(base if base.isalnum() else " ")
-    return "".join(folded)
+        offsets.append(i)
+    offsets.append(len(text))
+    return "".join(folded), offsets
+
+
+def _fold(text: str) -> str:
+    return _folded(text)[0]
 
 
 @functools.cache
@@ -80,7 +93,7 @@ def match(
         text: what to search, such as the turn's last message.
         language: the conversation's language, which leaves out entries restricted to others; every entry if None.
     """
-    folded = _fold(text)
+    folded, offsets = _folded(text)
     found: list[tuple[int, int, Hit]] = []
     for lexicon in lexicons:
         for entry in lexicon.entries:
@@ -88,7 +101,9 @@ def match(
                 continue
             for word in (entry.word, *entry.forms):
                 for m in _pattern(word, entry.prefix).finditer(folded):
-                    found.append((m.start(), m.end(), Hit(text[m.start() : m.end()], entry, lexicon.reminds)))
+                    # Up to the next folded character, so a match keeps the combining marks of its last letter.
+                    words = text[offsets[m.start()] : offsets[m.end()]]
+                    found.append((m.start(), m.end(), Hit(words, entry, lexicon.reminds)))
     found.sort(key=lambda f: f[0] - f[1])
     kept: list[tuple[int, int, Hit]] = []
     for f in found:

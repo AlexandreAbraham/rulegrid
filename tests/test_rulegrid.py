@@ -6,6 +6,7 @@ import hashlib
 import json
 import shutil
 import threading
+import unicodedata
 from collections import Counter
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -230,6 +231,17 @@ def test_lexicon_hits_remind_their_prohibition_in_the_nudge() -> None:
     nudge = rg.nudge(p, {"act": "CHAT", "danger": "NONE"}, hits)
     assert nudge is not None and "Dángers" in nudge
     assert rg.nudge(p, {"act": "CHAT", "danger": "NONE"}) is None
+
+
+def test_lexicon_ignores_accents_whether_precomposed_or_combining() -> None:
+    entry = Entry(word="résumé", meaning="a summary")
+    lexicon = rg.Lexicon(name="words", reminds="HARM_HUMAN", entries=(entry,))
+    composed, decomposed = "un résumé.", unicodedata.normalize("NFD", "un résumé.")
+    for text in (composed, decomposed, "un resume."):
+        (hit,) = rg.match([lexicon], text)
+        assert hit.text == text[3:-1]
+    decomposed_entry = Entry(word=unicodedata.normalize("NFD", "résumé"), meaning="a summary")
+    assert rg.match([rg.Lexicon(name="words", reminds="HARM_HUMAN", entries=(decomposed_entry,))], composed)
 
 
 def test_diff_labels_a_loosened_cell(tmp_path: Path) -> None:
